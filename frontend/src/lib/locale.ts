@@ -61,6 +61,8 @@ export function getLocalePreference(): string | null {
 
 /** The locale actually in effect: the stored preference, else the browser's. */
 export function resolvedLocale(pref: string | null = getLocalePreference()): string {
+  // Ledwell embed: the panel is Turkish, whatever the browser says
+  if (process.env.NEXT_PUBLIC_EMBED === "1") return "tr";
   if (pref) return pref;
   if (typeof navigator !== "undefined" && navigator.language) return navigator.language;
   return "en";

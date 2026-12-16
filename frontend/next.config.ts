@@ -31,6 +31,7 @@ const nextConfig: NextConfig = {
   },
   env: {
     NEXT_PUBLIC_EMBED: embed ? "1" : "",
+    NEXT_PUBLIC_BASE_PATH: embed ? "/ekran/hc" : "",
     NEXT_PUBLIC_BACKEND_URL: embed ? "/api" :
       process.env.BUILD_DIST === "true"
         ? "/api"

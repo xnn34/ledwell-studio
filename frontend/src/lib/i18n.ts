@@ -318,7 +318,8 @@ export async function loadCatalog(tag: string): Promise<void> {
       // "force-cache" served a STALE catalog forever: a translator could
       // update a file, or a self-hoster drop in a new one, and returning
       // users would keep the old strings until they cleared their cache.
-      const res = await fetch(`/locales/${candidate}.json`, { cache: "no-cache" });
+      // Ledwell embed build lives under a base path (next.config basePath), and fetch does not add it
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/locales/${candidate}.json`, { cache: "no-cache" });
       if (!res.ok) {
         missing.add(candidate);
         continue;
