@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
+// Ledwell: LEDWELL_EMBED=1 builds only the editor, served by the Ledwell panel under /ekran/hc and talking to it via postMessage.
+const embed = process.env.LEDWELL_EMBED === "1";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  ...(embed ? { basePath: "/ekran/hc" } : {}),
   // Keep `next dev` from rewriting frontend/AGENTS.md: the repository owns
   // that file, and the generated block breaks its house style.
   agentRules: false,
@@ -26,7 +30,8 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   env: {
-    NEXT_PUBLIC_BACKEND_URL:
+    NEXT_PUBLIC_EMBED: embed ? "1" : "",
+    NEXT_PUBLIC_BACKEND_URL: embed ? "/api" :
       process.env.BUILD_DIST === "true"
         ? "/api"
         : process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8005/api",

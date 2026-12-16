@@ -6,7 +6,17 @@ import { CodedError } from "./errors";
 
 const baseUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8005/api";
 
-export const oc = new HyCanvasClient({ baseUrl, credentials: "include" });
+import { EMBED } from "./embed";
+
+// Ledwell embed mode has no HyCanvas backend: every API call fails fast as "unavailable" (503), so
+// server-backed panels (AI, stock, sharing, comments...) stay empty while the editor itself works.
+function offline(): HyCanvasClient {
+  return new Proxy({} as HyCanvasClient, {
+    get: (_t, key) => (key === "then" ? undefined : () => Promise.reject(new ApiError(503, String(key), null))),
+  });
+}
+
+export const oc = EMBED ? offline() : new HyCanvasClient({ baseUrl, credentials: "include" });
 
 /** Upload one asset with byte-level progress. Same endpoint and JSON shape as
  *  `oc.uploadAsset`, but via XMLHttpRequest so the caller can show a real upload

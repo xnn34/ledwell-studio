@@ -4,9 +4,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
-import { Square, SquareRoundCorner, Circle, Triangle, Pentagon, Hexagon, Star, Diamond, Octagon, Frame, QrCode, Type, Upload, Search, Table as TableIcon, BarChart3, LineChart, AreaChart, PieChart, Donut, ScatterChart, Radar, Wand2, ImagePlus, Settings2, Trash2, Folder, FolderPlus, Pencil, X, Tag, ChevronLeft, Link as LinkIcon, Mic, Video, MonitorUp, CircleStop, Spline, Clock, LayoutGrid, Shapes, Sparkles, Stethoscope, AlignStartVertical, Play, ChevronDown, Send, Plus, RotateCcw, FileDown, FileText, Paperclip, Layers, Copy, ArrowDown } from "lucide-react";
+import { Square, SquareRoundCorner, Circle, Triangle, Pentagon, Hexagon, Star, Diamond, Octagon, Frame, QrCode, Type, Upload, Search, Table as TableIcon, BarChart3, LineChart, AreaChart, PieChart, Donut, ScatterChart, Radar, Wand2, ImagePlus, Settings2, Trash2, Folder, FolderPlus, Pencil, X, Tag, ChevronLeft, Link as LinkIcon, Mic, Video, MonitorUp, CircleStop, Spline, Clock, LayoutGrid, Shapes, Sparkles, Stethoscope, AlignStartVertical, Play, ChevronDown, Send, Plus, RotateCcw, FileDown, FileText, Paperclip, Layers, Copy, ArrowDown, Calendar, MessageSquareQuote } from "lucide-react";
 import { migrate, type AssetRef, type ChartType, type Node, type Fill, type Color, type Theme } from "@hc/schema";
 import { searchFonts, type FontCatalogEntry } from "@hc/text";
+import { EMBED, LW_KINDS } from "@/lib/embed";
 import { toHex, fromHex, relativeLuminance } from "@hc/color";
 import { formatBytes } from "@/lib/format";
 import { qrModules } from "@/lib/qr";
@@ -554,7 +555,18 @@ export function ElementsPanel() {
   const FEATURE_TOP: GridSpan[] = [{ row: 0, col: 0, rowSpan: 1, colSpan: 2 }, { row: 1, col: 0, rowSpan: 1, colSpan: 1 }, { row: 1, col: 1, rowSpan: 1, colSpan: 1 }];
   const FEATURE_HERO: GridSpan[] = [{ row: 0, col: 0, rowSpan: 2, colSpan: 2 }, { row: 0, col: 2, rowSpan: 1, colSpan: 1 }, { row: 1, col: 2, rowSpan: 1, colSpan: 1 }, { row: 2, col: 0, rowSpan: 1, colSpan: 1 }, { row: 2, col: 1, rowSpan: 1, colSpan: 1 }, { row: 2, col: 2, rowSpan: 1, colSpan: 1 }];
   // Tiles grouped into collapsible categories so the panel scans cleanly.
+  // Ledwell live elements: drawn live by the LED on top of the page picture (see EmbedBridge)
+  const LW_ICON: Record<string, typeof Square> = { clock: Clock, date: Calendar, grate: Star, grev: MessageSquareQuote, gqr: QrCode };
   const groups: { title: string; icon: typeof Square; defaultOpen?: boolean; tiles: ElementTile[] }[] = [
+    ...(EMBED ? [{
+      title: "Ledwell canlı öğeler",
+      icon: Sparkles,
+      defaultOpen: true,
+      tiles: Object.entries(LW_KINDS).map(([k, d]) => ({ label: d.label, icon: LW_ICON[k] ?? Square, run: () => {
+        addNode("embed", { name: d.label, provider: "ledwell", src: k, data: { lw: { ...d.lw } }, transform: CENTER, size: { ...d.size } } as Partial<Node>);
+        afterInsert(toast, d.label);
+      } })),
+    }] : []),
     {
       title: tr("editor.shapes"),
       icon: Shapes,

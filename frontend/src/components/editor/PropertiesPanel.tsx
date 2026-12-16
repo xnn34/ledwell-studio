@@ -36,6 +36,7 @@ import { promptText, alertText } from "@/lib/promptDialog";
 import { filterPresets, resolvePresetOps, autoEnhanceOps, alphaMaskFromCutout, removeBackground, rasterizeToPng, type AdjOp } from "@/lib/imageFilters";
 import { AddEffectRow, EffectStack } from "./EffectStack";
 import { useEditor } from "@/store/editor";
+import { EMBED, LW_FONTS, LW_KINDS } from "@/lib/embed";
 import { BuildOrderSection } from "./BuildOrderSection";
 import { usePresence } from "@/store/presence";
 import { useBrand, colorsLockedFor, fontsLockedFor, brandHexColors, brandFontFamilies } from "@/store/brand";
@@ -1869,6 +1870,61 @@ export function PropertiesPanel({ workspaceId }: { workspaceId?: string | null }
               </button>
             )}
             <p className="text-[11px] text-neutral-400">{tr("editor.drag_a_photo_onto_a_cell_to_fill_it")}</p>
+          </Section>
+        );
+      })()}
+      {EMBED && single && single.node.type === "embed" && (single.node as unknown as { provider?: string }).provider === "ledwell" && (() => {
+        const id = single.node.id;
+        const kind = (single.node as unknown as { src: string }).src;
+        const def = LW_KINDS[kind];
+        if (!def) return null;
+        const o = { ...def.lw, ...((single.node.data?.lw ?? {}) as Record<string, unknown>) };
+        const set = (patch: Record<string, unknown>) => useEditor.getState().setLedwell(id, patch);
+        const color = (k: string, label: string) => (
+          <label className="flex items-center justify-between gap-2 text-[11px] text-neutral-500">
+            {label}
+            <input type="color" value={String(o[k])} onChange={(e) => set({ [k]: e.target.value })} className="h-7 w-10 cursor-pointer rounded border border-neutral-200" />
+          </label>
+        );
+        const pick = (k: string, label: string, opts: [string, string][]) => (
+          <label className="flex flex-col gap-1 text-[11px] text-neutral-500">
+            {label}
+            <select value={String(o[k])} onChange={(e) => set({ [k]: e.target.value })} className={inputCls}>
+              {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+        );
+        const check = (k: string, label: string) => (
+          <label className="flex items-center gap-2 text-[11px] text-neutral-500">
+            <input type="checkbox" checked={o[k] !== false && !!o[k]} onChange={(e) => set({ [k]: e.target.checked })} />
+            {label}
+          </label>
+        );
+        const num = (k: string, label: string, min: number, max: number) => (
+          <label className="flex items-center justify-between gap-2 text-[11px] text-neutral-500">
+            {label}
+            <input type="number" min={min} max={max} value={Number(o[k])} onChange={(e) => set({ [k]: Math.max(min, Math.min(max, Math.round(Number(e.target.value) || min))) })} className={`${inputCls} w-20`} />
+          </label>
+        );
+        const isText = kind !== "gqr";
+        return (
+          <Section title={`${def.label} (LED'de canlı)`} order={ORDER.type}>
+            <p className="text-[11px] text-neutral-400">Bu öğenin değeri LED'de canlı çizilir; burada örnek görünür. Yazı boyu kutunun yüksekliğine göre ayarlanır.</p>
+            {isText && pick("font", "Yazı tipi", LW_FONTS.map((f) => [f, f]))}
+            {isText && check("bold", "Kalın")}
+            {isText && pick("align", "Hizalama", [["l", "Sola"], ["c", "Ortaya"], ["r", "Sağa"]])}
+            {isText && color("color", "Yazı rengi")}
+            {kind === "clock" && check("sec", "Saniyeyi göster")}
+            {kind === "date" && pick("format", "Biçim", [["uzun", "16 Aralık 2026 Çarşamba"], ["kisa", "16 Ara Çarşamba"], ["gun", "Çarşamba"], ["sayi", "16.12.2026"]])}
+            {(kind === "grate" || kind === "grev") && color("star", "Yıldız rengi")}
+            {kind === "grate" && check("name", "İşletme adını göster")}
+            {kind === "grate" && check("count", "Yorum sayısını göster")}
+            {kind === "grev" && color("sub", "Yazar rengi")}
+            {kind === "grev" && num("sec", "Kaç saniyede bir değişsin", 3, 60)}
+            {kind === "grev" && num("min", "En az kaç yıldızlı yorumlar", 1, 5)}
+            {kind === "grev" && num("lines", "En çok satır", 2, 8)}
+            {kind === "gqr" && color("dark", "Koyu renk")}
+            {kind === "gqr" && color("light", "Açık renk")}
           </Section>
         );
       })()}

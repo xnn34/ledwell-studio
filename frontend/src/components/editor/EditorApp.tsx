@@ -44,6 +44,7 @@ import { ApprovalBanner } from "./ApprovalBanner";
 import { NotificationsBell } from "@/components/notifications/NotificationsBell";
 import { PromptHost } from "@/components/ui/PromptHost";
 import { useRealtime, getDesignDoc, resyncFromLiveDoc } from "@/lib/useRealtime";
+import { EMBED } from "@/lib/embed";
 import { useAutoSnapshot, checkpointMaxBytes } from "@/lib/useAutoSnapshot";
 import { onCommentChanged, onRoleChanged } from "@/lib/realtime";
 import { useViewBeat } from "@/lib/useViewBeat";
@@ -982,7 +983,7 @@ export function EditorApp() {
           OverflowMenu so groups overflow gracefully instead of wrapping. In
           focus (full-screen) mode the whole bar is hidden so only the board
           canvas + its floating toolbar remain. */}
-      {!inFocus && (
+      {!inFocus && !EMBED && (
       <header className={`flex flex-nowrap items-center border-b border-neutral-200 bg-surface py-2 ${isPhone ? "gap-1 ps-1 pe-2 pt-[max(0.5rem,env(safe-area-inset-top))]" : "gap-3 px-3"}`}>
         {/* The document's name as the page's level-one heading: screen
             readers navigate by headings, and the editor is otherwise a page

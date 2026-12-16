@@ -127,6 +127,72 @@ function placeholderBox(
   ctx.strokeRect(0, 0, w, h);
 }
 
+// Ledwell live elements: the editor only shows a sample; the LED panel draws the real, live value
+// (clock, date, Google rating/review/QR) on top of the exported page image.
+const LW_DAYS = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+const LW_MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+function drawLedwell(ctx: CanvasLike, kind: string, o: Record<string, unknown>, w: number, h: number): void {
+  const now = new Date(), two = (n: number) => String(n).padStart(2, "0");
+  const color = typeof o.color === "string" ? o.color : "#ffffff";
+  const font = typeof o.font === "string" ? o.font : "Roboto Condensed";
+  const align = o.align === "l" ? "left" : o.align === "r" ? "right" : "center";
+  const x = align === "left" ? 0 : align === "right" ? w : w / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  const text = (t: string, size: number, y: number, fill = color) => {
+    ctx.font = `${o.bold === false ? 400 : 700} ${Math.max(4, size)}px "${font}", sans-serif`;
+    ctx.textAlign = align;
+    (ctx as unknown as { textBaseline: string }).textBaseline = "middle";
+    ctx.fillStyle = fill;
+    ctx.fillText(t, x, y);
+  };
+  if (kind === "gqr") {
+    const n = 21, s = Math.min(w, h) / n, ox = (w - s * n) / 2, oy = (h - s * n) / 2;
+    ctx.fillStyle = typeof o.light === "string" ? o.light : "#ffffff";
+    ctx.fillRect(ox, oy, s * n, s * n);
+    ctx.fillStyle = typeof o.dark === "string" ? o.dark : "#000000";
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const eye = (a: number, b: number) => a < 7 && b < 7 && (a % 6 === 0 || b % 6 === 0 || (a > 1 && a < 5 && b > 1 && b < 5));
+      const on = eye(i, j) || eye(n - 1 - i, j) || eye(i, n - 1 - j) || (i > 7 && j > 7 && (i * 7 + j * 13) % 3 === 0);
+      if (on) ctx.fillRect(ox + i * s, oy + j * s, s, s);
+    }
+  } else if (kind === "clock") {
+    text(`${two(now.getHours())}:${two(now.getMinutes())}${o.sec ? `:${two(now.getSeconds())}` : ""}`, h * 0.62, h / 2);
+  } else if (kind === "date") {
+    const d = now.getDate(), m = now.getMonth(), y = now.getFullYear(), g = LW_DAYS[now.getDay()];
+    const f = o.format === "kisa" ? `${d} ${LW_MONTHS[m].slice(0, 3)} ${g}` : o.format === "gun" ? g : o.format === "sayi" ? `${two(d)}.${two(m + 1)}.${y}` : `${d} ${LW_MONTHS[m]} ${y} ${g}`;
+    text(f, h * 0.62, h / 2);
+  } else if (kind === "grate") {
+    text(`${o.name === false ? "" : "İşletme · "}★★★★★ 4,8${o.count === false ? "" : " (124)"}`, h * 0.6, h / 2);
+  } else {
+    // same box as the LED (cizim.css .p-grev): stars .8em, up to `lines` wrapped lines, author .7em, line-height 1.2, gap .15em
+    const lines = Math.max(2, Math.min(8, Number(o.lines) || 3)), s = h / (2.1 + 1.2 * lines);
+    const words = "Harika hizmet, çok ilgili ve güler yüzlü bir ekip. Siparişim zamanında geldi, kesinlikle tavsiye ederim.".split(" ");
+    ctx.font = `${o.bold === false ? 400 : 700} ${s}px "${font}", sans-serif`;
+    const rows: string[] = [];
+    for (const wd of words) {
+      const t = rows.length ? `${rows[rows.length - 1]} ${wd}` : wd;
+      if (rows.length && (ctx.measureText ? ctx.measureText(t).width : t.length * s * 0.5) <= w) rows[rows.length - 1] = t;
+      else if (rows.length < lines) rows.push(wd);
+      else break;
+    }
+    const used = s * (0.96 + 0.84 + 0.3 + 1.2 * rows.length);
+    let y = (h - used) / 2;
+    text("★★★★★", s * 0.8, y + s * 0.48, typeof o.star === "string" ? o.star : "#fbbf24");
+    y += s * 1.11;
+    for (const r of rows) { text(r, s, y + s * 0.6); y += s * 1.2; }
+    text("Ayşe K. · Google Maps", s * 0.7, y + s * 0.15 + s * 0.42, typeof o.sub === "string" ? o.sub : "#cbd5e1");
+  }
+  ctx.restore();
+  ctx.setLineDash?.([6, 4]);
+  ctx.strokeStyle = "rgba(31,95,224,0.8)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(0, 0, w, h);
+  ctx.setLineDash?.([]);
+}
+
 /** Stroke the current path in a style, dashed when the stroke carries a
  *  pattern (the file format's `stroke.dash`, in user units); the dash is
  *  cleared again so it never leaks into the next node. */
@@ -1279,7 +1345,8 @@ function drawNodeContent(ctx: CanvasLike, node: Node, assets?: AssetProvider, bo
     case "icon":
     case "sticker":
     case "embed": // never a live iframe in-canvas (Section 10): poster/placeholder only
-      placeholderBox(ctx, w, h);
+      if (node.type === "embed" && node.provider === "ledwell") drawLedwell(ctx, node.src, (node.data?.lw ?? {}) as Record<string, unknown>, w, h);
+      else placeholderBox(ctx, w, h);
       break;
     case "sticky": {
       // Whiteboard sticky note: a paper card with a soft drop

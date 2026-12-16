@@ -1052,6 +1052,8 @@ interface EditorState {
   outpaintImage(id: string, url: string, width: number, height: number): void;
   /** Rebind a QR node's value and regenerate its module matrix, undoable. */
   setQrValue(id: string, value: string): void;
+  /** Ledwell live element settings (node.data.lw), undoable. */
+  setLedwell(id: string, patch: Record<string, unknown>): void;
   /** Set (or clear, with assetId=null) a QR node's center logo. Adding a logo
    *  bumps error correction to "H" so the covered modules stay scannable. */
   setQrLogo(id: string, assetId: string | null, url?: string): void;
@@ -6481,6 +6483,17 @@ export const useEditor = create<EditorState>((set, get) => {
           if (patch.loop != null) n.loop = patch.loop;
         },
         () => { n.trimStartMs = before.trimStartMs; n.trimEndMs = before.trimEndMs; n.volume = before.volume; n.muted = before.muted; n.loop = before.loop; },
+      );
+    },
+    setLedwell: (id, patch) => {
+      const loc = locate(get().doc, id);
+      if (!loc || loc.node.type !== "embed") return;
+      const node = loc.node as unknown as { data?: Record<string, unknown> };
+      const before = node.data;
+      const lw = { ...((before?.lw ?? {}) as Record<string, unknown>), ...patch };
+      perform(
+        () => { node.data = { ...(before ?? {}), lw }; },
+        () => { node.data = before; },
       );
     },
     setQrValue: (id, value) => {

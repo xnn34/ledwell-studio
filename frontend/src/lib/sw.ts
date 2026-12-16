@@ -25,6 +25,8 @@ let registering: Promise<ServiceWorkerRegistration | null> | null = null;
 let reloadOnControllerChange = false;
 
 export function isServiceWorkerSupported(): boolean {
+  // Ledwell embed: the panel owns the page; no service worker of our own
+  if (process.env.NEXT_PUBLIC_EMBED === "1") return false;
   return typeof window !== "undefined" && "serviceWorker" in navigator;
 }
 
