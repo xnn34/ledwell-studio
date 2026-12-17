@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type For
 import { Square, SquareRoundCorner, Circle, Triangle, Pentagon, Hexagon, Star, Diamond, Octagon, Frame, QrCode, Type, Upload, Search, Table as TableIcon, BarChart3, LineChart, AreaChart, PieChart, Donut, ScatterChart, Radar, Wand2, ImagePlus, Settings2, Trash2, Folder, FolderPlus, Pencil, X, Tag, ChevronLeft, Link as LinkIcon, Mic, Video, MonitorUp, CircleStop, Spline, Clock, LayoutGrid, Shapes, Sparkles, Stethoscope, AlignStartVertical, Play, ChevronDown, Send, Plus, RotateCcw, FileDown, FileText, Paperclip, Layers, Copy, ArrowDown, Calendar, MessageSquareQuote } from "lucide-react";
 import { migrate, type AssetRef, type ChartType, type Node, type Fill, type Color, type Theme } from "@hc/schema";
 import { searchFonts, type FontCatalogEntry } from "@hc/text";
-import { EMBED, LW_KINDS } from "@/lib/embed";
+import { EMBED, LW_KINDS, uploadViaParent } from "@/lib/embed";
 import { toHex, fromHex, relativeLuminance } from "@hc/color";
 import { formatBytes } from "@/lib/format";
 import { qrModules } from "@/lib/qr";
@@ -1042,6 +1042,13 @@ export function TextPanel() {
 }
 
 /** Place an image: into the selected frame if one is selected, else as a new node. */
+// Pictures uploaded in embed mode this session; module-level so switching panels keeps the list.
+let embedUploads: UploadedAsset[] = [];
+// A picture uploaded in embed mode, shaped like a workspace upload so the media grid can show it.
+function embedAsset(url: string, filename: string, mimeType: string, byteSize: number): UploadedAsset {
+  return { id: url, workspaceId: "", kind: "image", filename, mimeType, byteSize, folderId: null, tags: [], url, thumbnail: null, createdAt: new Date().toISOString() };
+}
+
 function placeImage(url: string, provenance?: Record<string, unknown>) {
   const st = useEditor.getState();
   const sel = st.selection;
@@ -1147,7 +1154,7 @@ export function UploadsPanel({
   // Fetch the visible asset list + usage (honoring the selected folder + the
   // debounced search box). Returns the data; callers decide whether to apply it.
   const fetchAssets = useCallback(async () => {
-    if (!workspaceId) return { assets: [] as UploadedAsset[], usage: null as StorageUsageView | null };
+    if (!workspaceId) return { assets: EMBED ? embedUploads : [] as UploadedAsset[], usage: null as StorageUsageView | null };
     const filter: { folderId?: string | null; q?: string } = {};
     if (folderId !== null) filter.folderId = folderId;
     if (debouncedQuery.trim()) filter.q = debouncedQuery.trim();
@@ -1198,9 +1205,31 @@ export function UploadsPanel({
 
   // Upload one or many image files (drag-drop or picker) into the open folder.
   const uploadFiles = useCallback(async (files: File[]) => {
-    if (!workspaceId) return;
+    if (!workspaceId && !EMBED) return;
     const imgs = files.filter((f) => f.type.startsWith("image/"));
     if (!imgs.length) { if (files.length) toast.error(tr("editor.only_image_files_can_be_uploaded")); return; }
+    if (!workspaceId) {
+      // embed: no workspace; each picture goes into the host screen's picture pool and onto the canvas.
+      // The list lives only in this session (the pool has no listing here).
+      for (const file of imgs) {
+        const id = `up-${crypto.randomUUID()}`, preview = URL.createObjectURL(file);
+        setUploading((cur) => [{ id, name: file.name, preview, progress: 0, error: false }, ...cur]);
+        try {
+          const url = await uploadViaParent(file, file.name);
+          const a = embedAsset(url, file.name, file.type, file.size);
+          embedUploads = [a, ...embedUploads];
+          setAssets((cur) => [a, ...cur]);
+          placeImage(url);
+          setUploading((cur) => cur.filter((u) => u.id !== id));
+          URL.revokeObjectURL(preview);
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : tr("editor.n_uploads_failed_unsupported", { count: 1 }));
+          setUploading((cur) => cur.map((u) => (u.id === id ? { ...u, error: true } : u)));
+          setTimeout(() => { setUploading((cur) => cur.filter((u) => u.id !== id)); URL.revokeObjectURL(preview); }, 4000);
+        }
+      }
+      return;
+    }
     // Refuse an oversized file here, before a byte is sent, and say what the
     // limit actually is. The server enforces the same number (it is where this
     // one came from), so the two cannot drift apart.
@@ -1286,10 +1315,18 @@ export function UploadsPanel({
 
   // Import an image from a remote URL (server-side, SSRF-guarded).
   const importUrl = useCallback(async () => {
-    if (!workspaceId) return;
+    if (!workspaceId && !EMBED) return;
     const url = await promptText({ title: tr("editor.import_from_url"), label: tr("editor.image_url"), placeholder: "https://…/image.png", confirmText: tr("editor.import") });
     if (!url) return;
     try {
+      if (!workspaceId) {   // embed: fetched through the stock proxy into the host's picture pool (sdk.ts offline)
+        const a = await oc.importAssetFromUrl("", url.trim());
+        embedUploads = [a, ...embedUploads];
+        setAssets((cur) => [a, ...cur]);
+        placeImage(a.url);
+        toast.success(tr("editor.imported"));
+        return;
+      }
       await oc.importAssetFromUrl(workspaceId, url.trim(), folderId);
       toast.success(tr("editor.imported"));
       await refresh();
@@ -1453,7 +1490,7 @@ export function UploadsPanel({
             onDrop={(e) => { e.preventDefault(); setDragOver(false); void uploadFiles(Array.from(e.dataTransfer.files)); }}
             className={`rounded-xl border-2 border-dashed p-3 text-center transition ${dragOver ? "border-brand-400 bg-brand-50" : "border-neutral-200"}`}
           >
-            <Button block onClick={() => fileRef.current?.click()} disabled={!workspaceId}>
+            <Button block onClick={() => fileRef.current?.click()} disabled={!workspaceId && !EMBED}>
               <Upload size={16} /> {selectedFolder ? `Upload to ${selectedFolder.name}` : tr("editor.upload_images")}
             </Button>
             <p className="mt-2 text-[11px] text-neutral-400">{tr("editor.or_drop_images_here")}</p>
@@ -1463,7 +1500,7 @@ export function UploadsPanel({
                 the icons and tooltips carry the full meaning. Wrap-safe as a
                 fallback: no nowrap, min-w-0, centered. */}
             <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-              <button onClick={() => void importUrl()} disabled={!workspaceId} title={tr("editor.import_an_image_from_a_url")} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-neutral-200 px-1 py-2 text-[11px] font-medium leading-tight text-neutral-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-ink disabled:opacity-40">
+              <button onClick={() => void importUrl()} disabled={!workspaceId && !EMBED} title={tr("editor.import_an_image_from_a_url")} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-neutral-200 px-1 py-2 text-[11px] font-medium leading-tight text-neutral-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-ink disabled:opacity-40">
                 <LinkIcon size={15} className="shrink-0" /> <span className="text-center">{tr("editor.from_url")}</span>
               </button>
               <button onClick={() => svgRef.current?.click()} title={tr("editor.import_an_svg_e_g_an_svg_export_from_another")} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-neutral-200 px-1 py-2 text-[11px] font-medium leading-tight text-neutral-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-ink">
@@ -1499,8 +1536,8 @@ export function UploadsPanel({
           )}
         </CollapsibleSection>
 
-        {/* Folders: All uploads + per-folder chips, with create/rename/delete. */}
-        <CollapsibleSection title={tr("editor.folders")} icon={Folder} defaultOpen>
+        {/* Folders: All uploads + per-folder chips, with create/rename/delete. Embed has no folders. */}
+        {!EMBED && <CollapsibleSection title={tr("editor.folders")} icon={Folder} defaultOpen>
           <button onClick={() => void createFolder()} disabled={!workspaceId} className="flex items-center gap-1.5 self-start rounded-md px-2 py-1 text-xs font-medium text-neutral-500 hover:bg-neutral-100 hover:text-brand-ink disabled:opacity-40">
             <FolderPlus size={14} /> {tr("editor.new_folder")}
           </button>
@@ -1526,11 +1563,11 @@ export function UploadsPanel({
               </div>
             ))}
           </div>
-        </CollapsibleSection>
+        </CollapsibleSection>}
 
         <CollapsibleSection title={tr("editor.your_media")} icon={ImagePlus} defaultOpen>
-          {/* Search by name or tag (debounced). */}
-          <div className="relative">
+          {/* Search by name or tag (debounced). Embed lists only this session's pictures, so no search. */}
+          {!EMBED && <div className="relative">
             <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
             <input
               value={query}
@@ -1546,7 +1583,7 @@ export function UploadsPanel({
                 </button>
               )}
             </div>
-          </div>
+          </div>}
 
           {loading && workspaceId && uploading.length === 0 ? (
             <div className="grid place-items-center py-8 text-neutral-400"><Spinner /></div>
@@ -1584,7 +1621,7 @@ export function UploadsPanel({
               </button>
               {/* Visible-but-transparent (not display:none) so the actions stay
                   Tab-reachable; focus-within reveals them for keyboard users. */}
-              <div className="absolute end-1 top-1 flex gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+              {!EMBED && <div className="absolute end-1 top-1 flex gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
                 {isSvgAsset(a) && (
                   <button onClick={() => void insertSvgEditable(a)} title={tr("editor.insert_as_editable_vectors")} className="grid h-6 w-6 place-items-center rounded-full bg-surface/90 text-neutral-500 shadow hover:text-brand-ink"><Spline size={12} /></button>
                 )}
@@ -1597,7 +1634,7 @@ export function UploadsPanel({
                 >
                   <Trash2 size={13} />
                 </button>
-              </div>
+              </div>}
               {a.tags.length > 0 && (
                 <div className="pointer-events-none absolute inset-x-1 bottom-1 flex flex-wrap gap-0.5">
                   {a.tags.slice(0, 3).map((t) => (
