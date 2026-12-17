@@ -6323,12 +6323,12 @@ async function placeStock(a: StockAssetSummary, toast: ReturnType<typeof useToas
     // same undo step so CC-BY packs compile into the design's attribution.
     useEditor.getState().addIconSvg(a.svg, provenance);
   } else if (isProviderAsset(a) && a.sourceUrl) {
-    if (!workspaceId) {
+    if (!workspaceId && !EMBED) {   // embed: the photo goes into the host panel's picture pool (sdk.ts)
       toast.toast(tr("editor.open_a_workspace_design_to_place_photos"), "info");
       return;
     }
     try {
-      const up = await oc.importAssetFromUrl(workspaceId, a.sourceUrl);
+      const up = await oc.importAssetFromUrl(workspaceId ?? "", a.sourceUrl);
       // resolveAssetUrl: the backend returns a relative content path; in dev the
       // frontend origin differs from the API's, same as the Uploads grid.
       placeImage(resolveAssetUrl(up.url), provenance);
@@ -6377,7 +6377,8 @@ function StockTile({ a, onPlace, onToggleStar }: { a: StockAssetSummary; onPlace
           <span aria-hidden className="block h-full w-full p-2 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: sanitizeSvg(a.svg) }} />
         ) : a.previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={a.previewUrl} alt={a.title} className="h-full w-full object-cover" />
+          <img src={a.previewUrl} alt={a.title} className="h-full w-full object-cover"
+            onError={(e) => { const tile = e.currentTarget.closest(".group"); if (tile instanceof HTMLElement) tile.hidden = true; }} />
         ) : (
           <span className="px-1 text-center text-[11px] text-neutral-500">{a.title}</span>
         )}

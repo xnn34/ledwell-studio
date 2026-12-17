@@ -9,6 +9,8 @@ Modified by Atomsan, December 2026. The changes add an embedded editor mode for 
 - Live elements (clock, date, Google rating, Google review, Google review QR) are `embed` nodes with `provider: "ledwell"` (`frontend/src/lib/embed.ts`). They are inserted from a new group in the elements panel, set in the properties panel, and drawn as samples by the engine (`packages/engine/src/render2d.ts`). No schema change: they use the existing `embed` node and its `data` field.
 - The embed build carries the name Ledwell Studio and none of the HyCanvas marks in its page head (`frontend/src/pages/_document.tsx`), and the editor header is hidden in embed mode (`EditorApp.tsx`).
 - A `setLedwell` store action was added (`frontend/src/store/editor.ts`).
+- The page is always the LED screen's size: the host sends it on load, a design made for another size is re-laid out to it (`resizePage`), and the page-size controls show the size read-only (`PropertiesPanel.tsx`).
+- The stock library ("Hazır görseller") is served by the host panel under `/ekran/hcapi` (search, collections, filters, image proxy); favorites and recents are kept in the browser, and a placed photo goes into the host's picture pool (`frontend/src/lib/sdk.ts`). Stock tiles whose preview fails to load are hidden.
 
 Build the embedded editor:
 

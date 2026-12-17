@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { createBlankDesign, type DesignFile, type Node } from "@hc/schema";
 import { createScene, renderScene, type CanvasLike, type Viewport } from "@hc/engine";
-import { worldAABB } from "@hc/editor";
+import { resizePage, worldAABB } from "@hc/editor";
 import { useEditor } from "@/store/editor";
 import { imageAssets } from "@/lib/assetProvider";
 import { LW_KINDS, onParent, toParent, uploadViaParent } from "@/lib/embed";
@@ -109,7 +109,11 @@ export function EmbedBridge() {
         base = typeof m.base === "string" ? m.base : "";
         const w = Number(m.w) || 1920, h = Number(m.h) || 1080;
         let doc: DesignFile;
-        if (typeof m.file === "string" && m.file) doc = JSON.parse(m.file.split(MEDYA).join(`${base}/logo/`)) as DesignFile;
+        if (typeof m.file === "string" && m.file) {
+          doc = JSON.parse(m.file.split(MEDYA).join(`${base}/logo/`)) as DesignFile;
+          // the page is always the screen's size: a design made for another size is re-laid out to it
+          doc = { ...doc, pages: doc.pages.map((p) => (Math.round(p.width) === w && Math.round(p.height) === h ? p : resizePage(p, { width: w, height: h }))) };
+        }
         else {
           doc = createBlankDesign({ width: w, height: h, title: typeof m.title === "string" ? m.title : "Sayfa" });
           doc.pages[0].background = { type: "solid", color: { srgb: rgb(typeof m.bg === "string" ? m.bg : "#000000") } };

@@ -1,18 +1,65 @@
 // Shared HyCanvas API client for the web app. Uses httpOnly cookie auth
 // (credentials: "include"), so the SPA never handles tokens directly.
 
-import { ApiError, HyCanvasClient, type UploadedAsset } from "@hc/sdk";
+import { ApiError, HyCanvasClient, type StockAssetSummary, type UploadedAsset } from "@hc/sdk";
 import { CodedError } from "./errors";
 
 const baseUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8005/api";
 
-import { EMBED } from "./embed";
+import { EMBED, uploadViaParent } from "./embed";
 
 // Ledwell embed mode has no HyCanvas backend: every API call fails fast as "unavailable" (503), so
-// server-backed panels (AI, stock, sharing, comments...) stay empty while the editor itself works.
+// server-backed panels (AI, sharing, comments...) stay empty while the editor itself works.
+// The stock library is the exception: the host panel serves search/collections/filters and the image proxy
+// under STOCK_API (marka-plan hcstock.py); favorites and recents live in this browser; a placed photo goes
+// through the proxy into the host's picture pool (uploadViaParent).
+const STOCK_API = `${process.env.NEXT_PUBLIC_BASE_PATH || "/ekran/hc"}api`;
+const seen = new Map<string, StockAssetSummary>();   // assets the panel has shown, so a favorite/recent keeps the whole asset
+const STOCK_REMOTE = new Set(["stockSearch", "stockCollections", "stockFilters"]);
+
+function mine(key: string): StockAssetSummary[] {
+  try { return JSON.parse(localStorage.getItem(`lw-stock-${key}`) || "[]") as StockAssetSummary[]; } catch { return []; }
+}
+function keep(key: string, list: StockAssetSummary[]): void {
+  try { localStorage.setItem(`lw-stock-${key}`, JSON.stringify(list)); } catch { /* storage full: the list just isn't kept */ }
+}
+
 function offline(): HyCanvasClient {
+  const real = new HyCanvasClient({ baseUrl: STOCK_API, credentials: "include" });
+  const local: Record<string, (...a: never[]) => Promise<unknown>> = {
+    stockFavorites: async () => mine("fav").map((a) => ({ ...a, favorited: true })),
+    stockRecent: async () => { const fav = new Set(mine("fav").map((a) => a.id)); return mine("recent").map((a) => ({ ...a, favorited: fav.has(a.id) })); },
+    toggleStockFavorite: async (id: string) => {
+      const fav = mine("fav"), on = !fav.some((a) => a.id === id), a = seen.get(id) ?? mine("recent").find((x) => x.id === id);
+      keep("fav", on ? (a ? [a, ...fav].slice(0, 200) : fav) : fav.filter((x) => x.id !== id));
+      return { favorited: on && !!a };
+    },
+    recordStockRecent: async (id: string) => {
+      const a = seen.get(id) ?? mine("fav").find((x) => x.id === id);
+      if (a) keep("recent", [a, ...mine("recent").filter((x) => x.id !== id)].slice(0, 30));
+    },
+    importAssetFromUrl: async (_ws: string, url: string) => {
+      const r = await fetch(stockProxyUrl(url), { credentials: "include" });
+      if (!r.ok) throw new ApiError(r.status, "importAssetFromUrl", null);
+      const blob = await r.blob();
+      const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+      const u = await uploadViaParent(blob, `stok.${ext}`);
+      return { id: u, workspaceId: "", kind: "image", filename: null, mimeType: blob.type, byteSize: blob.size, folderId: null, tags: [], url: u, thumbnail: null, createdAt: new Date().toISOString() } satisfies UploadedAsset;
+    },
+  };
   return new Proxy({} as HyCanvasClient, {
-    get: (_t, key) => (key === "then" ? undefined : () => Promise.reject(new ApiError(503, String(key), null))),
+    get: (_t, key) => {
+      if (key === "then") return undefined;
+      const k = String(key);
+      if (local[k]) return local[k];
+      if (k === "stockSearch") return async (...a: Parameters<HyCanvasClient["stockSearch"]>) => {
+        const list = await real.stockSearch(...a);
+        for (const x of list) seen.set(x.id, x);
+        return list;
+      };
+      if (STOCK_REMOTE.has(k)) return (real[k as keyof HyCanvasClient] as (...a: unknown[]) => unknown).bind(real);
+      return () => Promise.reject(new ApiError(503, k, null));
+    },
   });
 }
 
@@ -305,12 +352,13 @@ export function ssoLinkUrl(): string {
  *  and prefixing those produced an unparseable URL, so every fetch consumer
  *  (background removal, export) failed on exactly the images people paste in. */
 export function resolveAssetUrl(url: string): string {
-  if (/^(https?:\/\/|data:|blob:)/.test(url)) return url;
+  if (EMBED || /^(https?:\/\/|data:|blob:)/.test(url)) return url;   // embed: the host's paths are same-origin
   return `${apiOrigin}${url}`;
 }
 
 /** Route a stock image through our backend proxy so it loads from our origin
  *  (CORS-clean) and can be exported from the canvas without tainting it. */
 export function stockProxyUrl(sourceUrl: string): string {
+  if (EMBED) return `${STOCK_API}/v1/stock/proxy?url=${encodeURIComponent(sourceUrl)}`;
   return `${apiOrigin}/api/v1/stock/proxy?url=${encodeURIComponent(sourceUrl)}`;
 }

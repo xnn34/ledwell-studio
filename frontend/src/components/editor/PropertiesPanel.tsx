@@ -627,6 +627,11 @@ export function PropertiesPanel({ workspaceId }: { workspaceId?: string | null }
     const cur = `${Math.round(page.width)}x${Math.round(page.height)}`;
     return (
       <Wrap>
+        {EMBED ? (
+        <Section title={tr("editor.page_size")}>
+          <p className="text-sm text-neutral-700">{Math.round(page.width)} × {Math.round(page.height)} px</p>
+        </Section>
+        ) : (
         <Section title={tr("editor.page_size")}>
           <select aria-label={tr("editor.page_size")}
             value={PAGE_PRESETS.some((p) => `${p.w}x${p.h}` === cur) ? cur : "custom"}
@@ -646,6 +651,7 @@ export function PropertiesPanel({ workspaceId }: { workspaceId?: string | null }
           <p className="text-[11px] text-neutral-400">Resize the current page. Units: {doc.unit}.</p>
           <MagicResizeButton />
         </Section>
+        )}
         {(() => {
           // Slide layouts (doc 28 FR-3/FR-4): link this page to a reusable
           // layout, capture the page AS a layout, push edits back, and sync
